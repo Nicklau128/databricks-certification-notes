@@ -1,0 +1,142 @@
+LakeFlow Connect - a unified platform managed by Databricks for data ingestion.
+
+3 types of connectors:
+1. File upload - file uploaded to volume => create table from file
+2. Standard connector - object storage, Kafka
+3. Managed connector - SaaS applications, on-premise or cloud databases
+
+3 Ingestion methods:
+1. Batch - scheduled batches that traditionally process all records
+2. Incremental batch - batch, but only ingest new data e.g. COPY INTO, CREATE OR REFRESH STREAMING TABLE
+3. Streaming - near real-time or micro-batch
+
+Delta Lake:
+A storage format with full ACID, time travel (revert to or query previous versions) and schema enforcement (preserve data integrity while allowing schema evolution). Data is stored as parquet files + JSON Delta transaction logs + metadata
+External data sources are ingested as UC tables in Databricks, which are different from conventional Delta Lake
+
+
+Hierarchy of storage:
+<catalog>.<schema>.<object>, where objects are tables, views, volumes, models, functions
+Compute cluster name on the notebook should match the schema when that schema is actively used e.g. name of database
+
+DESCRIBE SCHEMA; DESCRIBE TABLE EXTENDED;
+
+Volumes - Unity Catalog objects that enable governance (access, storing, organizing) over non-tabular datasets stored in cloud object storage, organised as files and folders. Volumes can be managed or external.
+Catalog > schema > volume (e.g. delta, raw)
+
+LIST '/Volumes/catalog/schema/volume/folder';  -- list all files metadata
+
+
+
+Data ingestion methods for object storage using Standard Connector:
+
+1. CTAS (Create table as) - CREATE TABLE new_table AS SELECT * FROM read_files(</path>, format => 'file_type', sep => 'delimiter', header => true, schema => 'order_id BIGINT, email STRING', rescuedDataColumn => '_rescued_data'); -- CSV, JSON, parquet, avro, text
+Schema is inferred during read or manually defined, high latency, not idempotent, good for ad hoc ingestions. It can be scheduled.
+
+2. COPY INTO - CREATE TABLE new_table; COPY INTO new_table FROM '</path>' FILEFORMAT = <file_type> FORMAT_OPTIONS();
+Skips files that have been copied already, only processes new ones, thus idempotent. Schema can be forced or merged. Good for scheduled incremental batch with moderate latency where 1000s of files are continuously added to an object storage, which Databricks can automatically detect. When schema mismatches occur, allow schema merging by adding COPY_OPTIONS('mergeSchema' = 'true') to append new columns. Alternatively, create an empty schema table then copy.
+
+3. AUTO LOADER - CREATE OR REFRESH STREAMING TABLE catalog.schema.table SCHEDULE EVERY 1 HOUR AS SELECT * FROM STREAM read_files('</path>', format => '<file_type>');
+Built on Spark Structured Streaming, supporting both python and serverless Declarative Pipelines in SQL. Good for incremental batch or streaming for 1M+ files/hour, fully idempotent, automatic detection of schema changes and handling of new columns.
+A streaming table is a specific table type in Databricks SQL, suited for incremental streaming, also accepting Kafka.
+In python:
+spark.readStream.format("cloudFiles").option("cloudFiles.format", "json").option("cloudFiles.schemaLocation", "<checkpoint_path>").load("/Volumes/catalog/schema/files").writeStream.option("checkpointLocation", "<checkpoint_path>").trigger(processingTime="5 seconds").toTable("catalog.database.table")
+
+
+
+Ingesting file metadata - metadata about the file can be appended as columns to the delta table it created, useful for auditing and lineage. E.g. last modification time of the file, name of the file
+_metadata.file_modification_time, _metadata.file_name will then appear as file_modification_time, file_name columns in the resulting delta table
+
+Data that does not match the fields or is unparseable during ingestion can be retained as Rescued Data instead of being dropped. Rescued data is stored as JSON-formatted strings in the _rescued_data column, if the row has no schema mismatch, _rescued_data will be null.
+E.g. column "cost" is of type BIGINT, but a string is parsed in as '$100' -> the "cost" column of that row will be null, _rescued_data will be {"cost":"$100", "_file_path":"<file_path>"}
+
+
+JSON data structure:
+Objects - anything in {}, including nested objects within values
+Keys - always a string in "", has one value
+Values - strings, numeric, Boolean, array in [], nested objects
+
+
+It is common for columns in files to have JSON objects formatted as strings '{"key": value}', parsing and flattening are needed to ingest them:
+
+1. Store as plain STRING, can hold any JSON as there is no constraint, but less performant
+SELECT json_column:name
+SELECT json_column:address:city  -- access nested objects e.g. '{"address": {"city": "NYC"}}'
+
+2. Convert to STRUCT type of a defined schema, which enforces the schema to maintain integrity. Better efficiency than STRING. The trade-off is issues can arise when JSON structure changes. In Databricks SQL:
+Object - STRUCT<>
+Array - ARRAY<>
+E.g. STRUCT<name: STRING, address: STRUCT<city: STRING, state: STRING>, age: INT>
+
+The struct schema of a JSON string can be derived with function schema_of_json. SELECT schema_of_json('sample JSON string'), which returns the structure
+A column with that schema can be created with from_json function. SELECT from_json(json_col, 'struct schema') AS struct_column FROM table, which returns a struct column
+Copy the result of SELECT schema_of_json('JSON string');  and paste it into CREATE TABLE table_struct AS SELECT * EXCEPT (decoded_value) from_json(decoded_value, 'result') AS value FROM kafka_bronze_decoded;  -- value column will have type STRUCT
+To access, SELECT value.geo.city FROM table;
+
+Arrays can be exploded from one into multiple rows, returning rows composed of elements of the array. If the array is null, use explode_outer()
+SELECT explode(value.items) AS item_in_array FROM table;
+
+
+3. Use VARIANT, for any type of data without schema. Objects, arrays, scalars can be stored with binary encoding, and are supported across Delta Lake, Iceberg and parquet.
+parse_json() function returns a column of type VARIANT
+CREATE table AS SELECT decoded_key, parse_json(decoded_value) AS json_variant_value FROM bronze_table;
+SELECT json_variant_value:device FROM table;  -- returns the device column as type VARIANT
+SELECT json_variant_value:device :: STRING FROM table;  -- casts as string
+
+
+Some basic type conversion: base 64
+JSON strings can be encoded in base 64 format, which needs decoding to human readable strings with unbase64 function
+SELECT value AS encoded_value, CAST(unbase64(value) AS STRING) AS decoded_value FROM kafka_events_bronze_raw;
+
+JSON string columns can be flattened by extracting columns into new columns, however keep in mind that the lack of a defined schema for JSON strings can lead to integrity issues, and additional code will be needed to parse and retrieve data.
+
+
+MERGE statement can handle inserts, updates and deletes on Delta tables for SCD, CDC and data synchronisation:
+MERGE INTO target USING source ON target.id = source.id
+WHEN MATCHED AND source.status='update' THEN UPDATE SET target.email = source.email, target.status = source.status
+WHEN MATCHED AND source.status='delete' THEN DELETE
+WHEN NOT MATCHED THEN INSERT (id, email, status);
+
+MERGE WITH SCHEMA EVOLUTION INTO target USING source ON target.id = source.id  -- schema evolution is natively supported
+WHEN MATCHED AND source.status='update' THEN UPDATE SET *
+WHEN MATCHED AND source.status='delete' THEN DELETE
+WHEN NOT MATCHED THEN INSERT *;
+
+
+Managed Connectors:
+Simplifies the process of data ingestion from enterprise apps and databases, with a UI. 
+
+SaaS ingestion - Lakeflow Serverless Declarative Pipelines collect credentials from Unity Catalog, then reaches out to the data source API with those credentials, then stores data in Streaming Delta Tables.
+
+Database ingestion (including on-premise, private cloud behind firewalls) - Ingestion Gateway does the credential part, it can also be deployed within the private network if Private Link is not available, and improves the load balancing (one Gateway speaks to the DB and fans out to several downstream pipelines, such that the number of direct connections to the DB can be controlled). The Gateway can extract snapshots, CDC logs, metadata, staging all in the UC volume.
+The UC volume is a staging area, storing state management too. Access is limited to the user of the pipeline.
+
+Partner Connect - allows the creation of trial accounts with selected Databricks partners for testing, and potentially adopt the solutions. E.g. Fivetran, Alteryx, Qlik
+
+
+The Databricks UI Data Ingestion UI has these categorical options:
+1. File upload to UC volume
+2. Databricks connectors e.g. S3, GA4, Google Drive, Redshift, GBQ, Snowflake, Postgres, Service Now, Zendesk, Kafka
+3. Custom connectors e.g. Mixpanel, Zoho, MS Teams
+4. Partner connectors e.g. Fivetran, Snowplow, Matillion
+
+
+Beyond connectors, Databricks offers:
+1. Lakehouse Federation - directly query external databases and warehouses, useful for ad hoc reporting, exploring ETL pipelines and supporting workloads during incremental migration
+
+2. Zerobus - LakeFlow Connect API that allows event data to be written directly in UC at high throughput and near real-time, useful for IoT, clickstreams
+
+3. Delta sharing - securely share data to platforms outside of Databricks
+
+
+Databricks Marketplace:
+Open exchange for datasets, notebooks, dashboards, ML models powered by Delta sharing standard, which supports live up-to-date data
+
+
+
+
+
+
+
+
+

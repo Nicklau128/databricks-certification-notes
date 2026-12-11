@@ -1,0 +1,145 @@
+Pipeline best practices can be borrowed from SWE best practices:
+
+1. Coding - readable (easy to navigate, understand, maintain); naming conventions that are consistent, descriptive; modular design, breaking into smaller reusable components
+2. Documenting - enhance collaboration and knowledge transfer
+3. Automated testing - isolated unit tests and integration tests
+4. Version control and code review - Git for history tracking; code review to catch bugs early and ensure adherence to standards
+5. CI/CD - developers collaborating in committing, building and testing a repo; automating the release of code to prod after testing
+6. Isolated env - one workspace and catalog per env
+
+
+Databricks tools for SWE practice:
+Workspaces - develop code and unit tests in a workspace
+Git folders - version control
+UC - can isolate env and data access
+Deployment tools - Databricks CICD tools
+
+
+PySpark modularization:
+Modularize for easier modification and testing specific parts e.g. loading data, adding columns. Examples include using functions for reused logic.
+
+df = (spark.read.csv("health.csv", header=True, inferSchema=True)) # not modularized
+
+def load_data(file_path):
+	return (spark.read.csv(file_path, header=True, inferSchema=True))  # easy to change without affecting the whole script, reusable, can be individually tested
+
+
+DevOpsin Databricks pipelines:
+Foster collaboration between dev and operations teams to automate Lakeflow, streamline the processes and ensure continuous delivery. Enables faster deployment cycles, improved collaboration, enhanced system reliability, better scalability.
+
+The DevOps (software and IT) lifecycle:
+1. Plan - goals, requirement, team alignment
+2. Code - write the app
+3. Build - compile code into executables, align dependencies
+4. Test - automate testing for the code, catch bugs
+5. Release - package the app as a prod-ready rollout
+6. Deploy - push to prod and users
+7. Operate - monitor performance, manage resources
+8. Monitor - track feedback and continuously improve
+
+Databricks Lakeflow DevOps - automate CI/CD, version control, production-grade Jobs, orchestration and automation, system performance monitoring.
+
+DataOps - applying DevOps principles to automate pipeline management, ensuring smooth E2E data processing. Also applies to centralizing data discovery and governance, establishing lineage.
+
+MLOps - streamlining the process of ML model deployment, treating model code as software and model as data.
+
+
+CI/CD:
+Is a subset of DevOps, which CI emphasizes planning, development, env management and testing, while CD emphasizes automating release processes, deployment, operation and monitoring. CI precedes CD.
+[CI] Develop -> Build -> Test -> Version control -> [CD] Deploy to stage -> Deploy to prod
+
+CI involves regularly merging code from multiple contributors and running automated tests to ensure code quality. Branching and testing strategy are important things the org must decide on. 
+Benefits: early issue detection, faster development cycle, improved collaboration and code quality (regular integration leads to more modular code), automated testing and validation (ensures stability with existing features).
+
+Unit tests - lowest level, tests individual functions and methods in isolation, e.g. custom pyspark functions
+Integration tests - test interaction between components or systems e.g. Job interactions
+System tests - test entire app, ensuring all parts work together in real world e.g. E2E pipeline in a Job
+
+CD involves automatically pushing changes to staging env with the ability to deploy to prod any time.
+Continuous Delivery - automated process of pushing changes to staging or pre-prod, but deployment to prod is still manual
+Continuous Development - automated process where each change passing test is immediately deployed to prod
+
+
+Example project planning:
+Deliverable - visualize health data
+Tasks - ingest daily incremental CSV to bronze; create clean silver table; create gold tables to share with consumers
+Databricks assets - Workspace Notebooks, SDP, LakeFlow jobs, compute
+
+Data has environments, each having their own Workspace and Catalogs (automatically isolating storage):
+Dev - small subset of prod data, can be synthetic or anonymized
+Staging - volume and structure of data mirrors prod, can be scrubbed sensitive info
+Prod - live data, fully operational, has real user data, needs high security and compliance standards
+
+
+PySpark unit tests:
+Testing one specific function with small amount of data, catching bugs before deploying. Subsequent refactor is also easier as changes will not break anything, simplifying debugging. Best practice is to use Assert statements, allow automatic discovery and running of all tests with simple configuration, use plugins for extended coverage and parallel tests.
+
+pyspark.testing.utils import assertSchemaEqual  # helper functions for unit testing
+assertDataFrameEqual(actual, expected[, ...])
+assertSchemaEqual(actual, expected)
+
+e.g.
+from pyspark.sql.functions import col, when
+def add_new_col(df, new, s_col):
+	return (df.withColumn(new, when(col(s_col) == 0, 'Normal').otherwise('Unknown')))  # function to create new column, need to test its behaviour
+
+def test_add_new_col():  # unit test function
+	data = [(0,), (1,), (-1,), (None,)]
+	columns = ["value"]
+	df = spark.createDataFrame(data, columns)
+
+actual_df = add_new_col(df, "new_value", "value")
+expected_data = [(0, 'Normal'), (1, 'Unknown'), (-1, 'Unknown'), (none, 'Unknown')]
+expected_df = spark.createDataFrame(expected_data, ["value", "new_value"])
+
+assertDataFrameEqual(actual_df, expected_df)  # difference in the data frame will throw error
+
+pytest can also be executed in Databricks, when file path is given, pytest runs scripts with file name test_*.py. Relative path can be configured in pytest.ini file. GitHub Actions can be used together for pushing code.
+
+
+Pyspark integration tests:
+2 ways to execute integration tests.
+1. SDP expectations - the same SDP code defining transformation logic is executed regardless of env (dev, stage or prod datasets), use SDP expectations on MVs to validate the pipeline, comparing the output of tested SDP against known facts e.g. row count, distinct values.
+
+2. create a LakeFlow Job with each task running a notebook that specifies the test - put a unit test task in front of the pipeline (not needing expectations), if the unit test fails, the subsequent Job pipeline will fail. After the pipeline, an integration test can also be added e.g. validate row count, table creation, value range checks. If the integration tests are passed, the Job can complete E2E.
+
+
+Git version control:
+Avoid development silos isolating dev and team operations; avoid independent development that leads to duplicated code and inconsistent standards; be able to track and revert changes; scaling branching, merging and CICD.
+
+LakeFlow jobs allow 3rd-party Git tools e.g. Azure DevOps, GitHub, GitLab, BitBucket to be integrated, producing visual Git client and API. Personal Access Tokens are used to connect to Databricks.
+Databricks Git folders exist in workspaces, linked to remote Git repos, enabling common operations e.g. clone, commit, push, pull updates, branch, etc. Automations can be set up to create Databricks repos for all Git repos
+
+
+Deploying Databricks assets:
+1. REST API - flexible but more complex, good for custom integrations
+2. Databricks CLI - limited flexibility, easier to use
+3. SDK (python, go, java, R) - easiest, good for embedding Databricks functionality in apps
+
+
+Declarative Automation Bundles:
+A tool to streamline the deployment of code (write once, deploy everywhere) by providing an exact definition of Databricks resources used within the project with validation support. YAML files are used to specify resources (e.g. Notebooks, Jobs, ML models) and config of a project in a Resource-as-code manner. This reduces manual errors and ensures consistency.
+
+Example pipeline settings YAML
+resources:
+	pipelines:
+		pipeline_sdk_health_etl_dev:
+			name: pipeline_sdk_health_etl_dev
+			configuration:
+				target: development
+				raw_data_path: /Volumes/pipeline_sdk_health_etl_dev/default/health
+			libraries:
+				- notebook:
+					path: /Workspace/Users/user@example.com
+			catalog: dev
+			serverless: true
+
+DABs are the recommended practice for creating, deploying, developing and testing jobs. It features SWE practices in the following ways:
+1. Version control - DAB integrates with Git-based LakeFlow Jobs
+2. Code review - enables code review through PRs in Git LakeFlow Jobs
+3. Testing - Databricks CLI can be used with DAB to run tests on bundles in isolated environments
+4. Continuous integration - DAB integrates with Github Actions to automate validation, deployment and execution of LakeFlow
+
+With DAB, team members can build the project bundle locally -> perform version control with project repo (merge PRs, pull changes) -> manually deploy the project repo to test changes in dev workspace -> when changes are committed, a notification is triggered to implement the CICD pipeline to staging and prod
+
+

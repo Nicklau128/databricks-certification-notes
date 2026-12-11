@@ -1,0 +1,131 @@
+Alongside Lakeflow Connect and Jobs, Spark Declarative Pipelines is a key component of Lakeflow, it is a framework for building batch and streaming pipelines with SQL or python.
+
+Reliable pipelines face challenges such as labor intensity (locate the data, handle requests from different stakeholders), operational complexity (manual backfills, dependencies, checkpoints, retries, version control, infra), siloed batch and streaming. SDPs shift focus to trnasformation logic entirely.
+
+1. Simple pipeline authoring - define ingestion in SQL or python, Lakeflow manages orchestration logic, built-in error and dependency management.
+2. Intelligent transformation - auto-scaling, auto recovery from failures
+3. Unified batch and streaming - one platform handles both, adapts and optimizes performance and cost, same code handles both modes
+4. Automated operations - out-of-the-box best practice pipelines, automates dependency management, data quality rules
+
+In incremental processing, Auto Loader uses checkpoints to track what data has already been ingested, so only new data is processed. Materialized views can be incremental or full refresh, for example in golden layer.
+
+
+SDPs can be created from Workspace menu (create ETL pipeline), or Create ETL pipeline in Jobs & Pipelines menu. Scripts live under transformation folders.
+From the UI, a schedule can be specified, team members can be added, compute mode can be selected.
+Performance and pipeline graphs are visible from the UI "result terminal"
+
+
+Datasets supported by SDP (the syntax difference from Delta Live tables is dropping the LIVE keyword in DDLs):
+1. Streaming tables - supports both streaming and incremental, only process as new data arrives. For streaming, use FROM STREAM read_files() to enable incremental streaming with checkpoints. Auto Loader automatically tracks new files, guaranteeing file names are read once only.
+
+e.g. CREATE OR REFRESH STREAMING TABLE orders_bronze AS SELECT *, current_timestamp() AS process_time, _metadata.file_name AS source_file FROM STREAM read_files("{{ source_path }}/orders", format => 'JSON');  -- downstream silver streaming tables can also directly stream from bronze
+
+2. Materialized views - queries are recalculated as required to return accurate results for the current state, automatically updated by the pipeline. Incremental refresh is available as opposed to full refresh, driven by cost-based optimizer on Serverless. Useful for pre-computing slow or frequently used queries.
+
+e.g. CREATE OR REFRESH MATERIALIZED VIEW gold_orders_by_date AS SELECT date(order_timestamp) AS order_date, count(*) AS daily_count FROM orders_silver GROUP BY 1;
+
+3. Views - virtual tables with no physical data. Temporary Views exist only during run time of the pipeline, not registered on UC. Views are stored on UC. The limitation is views cannot have streaming queries, and cannot be the source for a streaming pipeline.
+
+e.g. CREATE VIEW orders_active_view AS SELECT * FROM orders_silver;
+
+The powerful feature of SDP is it resolves dependencies automatically, managing execution order of tables and views referenced across DDLs.
+
+
+The SDP UI has Multi-File editor to view pipeline assets, SQL and python scripts, DAG graphs, run results and execution insights. Pipeline settings can be directly edited in one place, configuring compute, code assets and parameters:
+
+Compute settings - serverless (recommended, support for incremental MV refresh, cost-based optimizer) vs classic fix-sized cluster (need permission control, can still autoscale based on workload)
+
+Code Assets - locations of pipeline source code: Pipeline Root Folder is set to include all files in that path; Source Code section to specify individual sub-folders to include, e.g. SQL files, python, notebooks
+
+Configuration - key-value pairs to parameterize code, enabling common parameters across files for easy updating, referenced by "${PARAM}"
+
+Budget - cost limits and controls
+
+
+
+Data quality:
+Expectations - data quality rules in SDP, syntax is CONSTRAINT constraint_name EXPECT (column_condition) ON VIOLATION action;
+
+Violation actions - WARN is the default action, sending logs, though invalid results are still written to target; DROP will drop invalid rows, logging the number of rows dropped and continue processing, a quarantine table can also be created to store dropped rows; FAIL will cause failure of a single flow without affecting other flows, manual intervention is required to resolve
+The pipeline DAG graph will display total rows processed, dropped and received warning.
+
+CREATE OR REFRESH STREAMING TABLE orders_silver
+(CONSTRAINT valid_notificatios EXPECT (notifications IN ('Y','N')),  -- by default WARN
+CONSTRAINT valid_date EXPECT (order_timestamp > '2021-01-01') ON VIOLATION FAIL UPDATE,
+CONSTRAINT valid_id EXPECT (customer_id IS NOT NULL) ON VIOLATION DROP ROW)
+AS (DQL ...);
+
+Note: Any MV that use expectations are always fully refreshed on pipeline runs
+
+
+Streaming Joins:
+1. Stream-snapshot join - real-time incrementally join a streaming table to static table, creating a streaming table. Every new record in the streaming table is matched against the whole static table, while old records are not re-processed. Useful for enriching fact stream tables with information from static dim tables.
+
+2. Joining stream tables with a MV - join 2 streaming tables every time the pipeline is run, producing a MV to efficiently handle both streams and keeping results current. By default, the MV processes all historical and new rows. Depending on configuration, the MV can incrementally refresh as new data arrives. Useful when both tables update dynamically.
+
+3. Stream-stream joins - incrementally join 2 streaming tables without processing past data, making use of watermarking and windowing logic. Useful for detecting the latest relationships between events happening close together in time e.g. clickstream data & real-time ad impressions. The output is also a streaming table.
+
+
+Pipeline scheduling and monitoring:
+1. Scheduling - recurring from minutes to continuous, pipeline refreshed the tables using data available at the start of execution, stopping once updates are done. For streaming workloads, continuous mode is available, which the system monitors dependencies and only updates when source data changes, best for freshness and responsiveness.
+
+2. Notifications - can be configured to fire notifications on Start, Success, and Failure, any combination of the 3 can be chosen.
+
+3. Event Log - recommended approach is to publish logs to Metastore as a UC table. By default, the logs are written as a hidden UC table in the pipeline's default catalog and schema. Logs track timestamp and action, progress such as rows processed, stages completed, data lineage, DQ checks such as results of expectation pass fail stats.
+SELECT id, event_type, details:flow_progress, details:user_action FROM sdp.event_log;  -- details is a JSON string
+
+
+Deploying pipelines to prod:
+E.g. joining bronze orders with bronze status
+In a python cell, create_declarative_pipeline(pipeline_name = f'pipeline_{my_catalog}', root_path_folder_name='notebook name', catalog_name=my_catalog, schema_name='default', source_folder_names=['orders', 'status'], configuration={'source': source_volume_path})  # a SDP will be generated
+
+Under the SDP folders, each asset has a folder e.g. orders, status. Under "status", write the SQL logic in the pipeline SQL file.
+
+CREATE OR REFRESH STREAMING TABLE sdp_bronze.status_bronze 
+COMMENT "Ingest raw JSON status files from S3" 
+TBLPROPERTIES ("quality"="bronze",  -- tags
+"pipelines.reset.allowed" = false)  -- prevent full table refresh on bronze
+AS (DQL from source ...)
+
+CREATE OR REFRESH STREAMING TABLE sdp_silver.status_silver
+(CONSTRAINT valid_timestamp EXPECT (order_status_timestamp > "2021-12-25") ON VIOLATION DROP ROW)
+COMMENT "Order with each status and timestamp" 
+TBLPROPERTIES ("quality"="silver") 
+AS (DQL from bronze ...)
+
+CREATE OR REFRESH MATERIALIZED VIEW sdp_gold.full_order_info_gold 
+COMMENT "Join orders and status silver" 
+TBLPROPERTIES ("quality"="gold")
+AS (DQL from join source ...)
+
+To run pipeline, navigate to the button on UI, which has options: Run with full table refresh, Dry run, Run now with different settings (compute, env, configuration, notifications)
+
+Event log querying:
+CREATE OR REPLACE TEMPORARY VIEW dq_source_vw AS 
+SELECT explode(from_json(details:flow_progress:data_quality_expectations, "array<strcut<name:string ...>>") AS row_expectations
+FROM sdp_bronze.event_log WHERE event_type='flow_progress';
+
+SELECT row_expectations.dataset, row_expectations.name, SUM(row_expectations.passed_records), SUM(row_expectations.failed_records) FROM dq_source_vw
+GROUP BY 1,2;
+
+
+Change data capture:
+Only apply insert, update, delete of source table to target table. The operation type is usually an individual column.
+
+SCD type 1 - overwrite with latest value, ideal when only the most current data matters. On update, overwrite values of the same key; on delete, remove record by key; on insert, insert.
+
+SCD type 2 - historical tracking and versioning. Old records are preserved on update, with additional columns stating its validity period. On delete, the row is kept and marked inactive.
+
+SDP has AUTO CDC INTO (previously APPLY CHANGES INTO), SCD can be defined by STORED AS SCD TYPE 1. This replaces complex MERGE INTO batch logic, instead using syntax e.g. APPLY AS DELETE WHEN, SEQUENCE BY, KEYS, etc.
+
+CREATE FLOW scd_type_1_flow AS AUTO CDC INTO sdp_silver.scd_type_1_customers_silver
+FROM STREAM sdp_bronze.customers_bronze
+KEYS (customer_id)
+APPLY AS DELETE WHEN operation="DELETE"  -- optional, by default, deletes are not processed
+SEQUENCE BY timestamp_datetime  -- order of operations
+COLUMNS * EXCEPT (timestamp, _rescued_data, operation)  -- exclude columns
+STORED AS SCD TYPE 1;
+
+
+
+

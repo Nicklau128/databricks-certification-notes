@@ -1,0 +1,125 @@
+Unity Catalog - a centralized data catalog providing access control, auditing, lineage, quality monitoring and data discovery across workspaces. Optimized storage formats are Delta Lake, parquet, iceberg.
+
+LakeFlow - an E2E platform for ingestion, transformation and orchestration.
+1. Lakeflow Connect - ingestion connectors for apps, DBs, message buses, cloud storage
+2. Spark Declarative Pipelines - framework for building batch and streaming pipelines with SQL, python
+3. Lakeflow Jobs - workflow automation orchestrator to schedule, optimize and manage repeatable processes
+
+
+External orchestrators exist across platforms, including airflow, Amazon-managed airflow, Azure and GCP also have in-house orchestrators. They are not unified. Such introduce higher costs of ownership, lower reliability, difficulty of root cause analysis.
+
+Lakeflow Jobs unify orchestration, integrating with ingestion, processing (Photon), governance (UC), storage and ML.
+Control Flow is a task dependency manager
+Observability is for monitoring and troubleshooting
+
+
+Jobs - resource for scheduling and coordinating
+Tasks - single unit of work within a job, executing a workload e.g. Notebooks, SDPs, SQL files, python scripts, dbt, Power BI
+
+Task dependency modes :sequential, parallel, conditional, modular jobs
+Job triggers: scheduled CRON, file arrival, table updates, API, continuous, manual
+
+Task definition (done through the Lakeflow Jobs UI): task name, type (e.g. Notebook), source (workspace), path, compute, dependencies, parameters, notification enabling
+Languages of job scripts: python, Scala, Java, R, SQL
+
+Each task has their own compute configuration, tasks in one job can share or use different compute.
+
+Compute options:
+1. Interactive clusters - all-purpose shared clusters for ad hoc exploration
+2. Job clusters - production grade, turns off when the job ends, can be used across jobs, 50% cheaper but has startup times (4-6 minutes) due to cloud provider latency, good for flexibly-timed workloads
+3. Serverless - fully Databricks managed with auto-scaling and performance optimization, low cost of ownership
+4. SQL Warehouse - built for SQL queries, dashboard and BI, has high concurrency and auto-scaling (fixed sizes XS,S, etc.) via Intelligent Workload Management, auto-start and stop
+
+
+Common DAG workload patterns:
+1. Sequence - Medallion layers, cleaning, processing
+2. Funnel - combine sources for consolidation, joining tables, create dashboards
+3. Fan-out - ingesting one source and distribute to downstream, conditional fans
+4. Looping - state-wise iterations e.g. in continuous tasks
+
+
+Task configuration options:
+
+1. Parameters - Task level parameters: key-value or JSON of one task, always overrides job parameters if specified; Job level parameters: propagates to all tasks in the job, e.g. setting common default value for all tasks when both task and job have the same parameter key
+Orchestration patterns such as conditional (data conditions, env settings, business rules), looping, context passing (downstream tasks can receive info from upstream) can configured through parameters. E.g. override job parameters when trigger job runs, thus the job behaves differently depending on scenarios such as different env, date range, etc.
+Common parameter examples: catalog name, schema name, env, processing dates
+
+Parameters can be added and defined in the UI and accessed with dbutils.widgets.get("PARAMETER_NAME") in python.
+To access parameter from another task, use dbutils.jobs.taskValues.get(taskKey = "TASK_NAME", key = "PARAMETER_NAME")
+To dynamically assign value in code, use dbutils.jobs.taskValues.set(key = "PARAMETER_NAME", value = value)
+
+Alternatively, Dynamic Value Reference allows parameter referencing across tasks in the UI with {{ }} notation:
+{{ job.start_time.day }}, {{ job.parameters.environment }}, {{ task.name }}, {{ task.retry_count }}
+{{ tasks.TASK_NAME.values,PARAMETR_NAME }} to access upstream task values
+
+2. Notification alerts - both task and job level, such as on completion, on failure, or running longer than expected, streaming backlogs. Consider who needs to know what, by when, and actions they can take.
+Destinations: email, Teams, Slack
+
+3. Retry policy - also configured in the UI. Consider downstream dependencies, such as failed tasks that impact other workflows, requiring them to be retried quickly, or business SLA that have strict timing which can limit the retry window.
+
+
+Job schedules and triggers:
+Trigger type is selected from the UI
+
+1. Scheduled triggers - either CRON or simple hourly, daily options through the UI. Used in timely processing or streaming checkpoints for maintenance. Consider time zone if the business spans regions.
+
+2. File arrival or other event-driven triggers - e.g process data when partners upload them, irregular IoT sensor data, other unpredictable logs. Specify file path. Consider processing only the relevant files, ignoring incomplete uploads.
+
+3. Continuous triggers - constant processing, retry is usually restarting, but Databricks can ensure continuity through transient failures. E.g. clickstream for real-time dashboards, always-on transaction streams for fraud detection, CDC
+
+4. Table update triggers - improves freshness, can monitor insert, update, delete on multiple tables. The latency can be configured to wait for more changes in a batch.
+
+5. Manual
+
+
+Run-if conditional tasks:
+Execution depends on upstream task outcomes, options e.g. all succeeded (need to wait till all tasks have succeeded), at least 1 succeeded (usually when there are redundant parallel paths), none failed (allows skipping upstream tasks as long as they did not explicity fail), all done, all failed
+Cascade failure prevention
+
+
+If Else tasks:
+Allows Boolean branching based on specific conditions such as DQ, row counts, using operators ==, !=, inequalities
+E.g. use different processing tasks based on data volume, run different taks based on env parameters, branch based on DQ checks such as null %
+From the UI, an If Else task has a true and false to link to dependent tasks
+
+
+For Each tasks:
+The task iterates over an input array ["A", "B", "C"], passing each element to the nested tasks. The tasks generated by this can be run in parallel depending on concurrency settings, providing better resource management. All tasks in this group belong to one bigger "For Each container" logical unit, if any downstream tasks depends on its success, all tasks within the container need to succeed.
+E.g. process data for each region in parallel, handle different date ranges with the same logic, apply the same analysis logic to different customer segments
+
+In the task definition, choose "For each" as type, and input the array. Each task receives an array element as {{ input }}.
+
+
+
+Task failure handling:
+Repair - a feature for re-running and overriding task parameters. In failures, the task and its parameters can be modified and run again, through Targeted Recovery which only reprocesses failed tasks. This improves resource utilization, faster resolution and reduces risk of cascading failures.
+Recovery secnarios: configuration fix (correcting parameter values), resource adjustment (tune compute or memory), code updates, DQ issues (adjust pocessing logic to handle DQ problems)
+
+In the UI, click on a failed run and hit "Repair run", which opens a parameter input box. After each repair, the modifications are saved in history, with number of attempts indicated.
+
+
+Job performance monitoring:
+System Tables - system.lakeflow is a built-in, read-only catalog recording job activity across all workspaces in a region, enabling cost analysis, SLA compliance tracking and resource optimization
+jobs table - basic metadata; job_tasks; job_run_timeline - complete execution history of each job run; job_task_run_timeline; pipelines - SDPs
+
+Spark UI - detailed insights for resource optimization. Has I/O bytes and rows read and written, time spent in pruning vs executing, cluster configuration, execution plans, file access patterns, spills, etc. E.g. high planning time means partition pruning needs improvement, high execution time means join strategy, skews needs optimizing
+
+
+
+Best practices for Lakeflow jobs:
+1. Select the right compute strategy for performance, operational and cost - serverless is optimal, as VMs start up fast and have high availability, and shielded from cloud provider disruptions. Photon Engine can be enabled to further speed up. Job clusters are cheaper than Interactive, terminating when the jobs finish, but prone to cloud latency (SLA considerations) and needs more configuration. Interactive clusters are costly for job runs with limited scalability (shared resources create performance unpredictability).
+
+Classic compute costs = DBU + infrastructure cost (VMs, network data transfer, security) + operational cost (hours spent on deploying, maintaining, automating, cost management, etc.). The complexity of billing is hidden, requiring cloud expertise.
+
+Serverless costs = DBUs only (fully managed by Databricks, fast startup, autoscaling, out of the box performance optimization). Overall low TCO, reducing operational overhead and platform engineering efforts.
+
+2. Modular design - divide monolithic jobs into small maintainable, reusable components that are orchestrated by the parent job, e.g. break down by business logic rather than technical, allowing independent testing to reduce deployment risk. Different teams can own different modules of the same workflow.
+
+3. Git version control - prevent unintentional changes, having single source of truth, CI/CD for testing before deployment, allow multiple developers to collaborate using branches and PRs
+
+During task creation, the source can be selected as "Git provider" to link to repo.
+
+4. Monitoring and governance:
+Use service principals for job ownership, configure alerts for failures, delays, leverage Repair & Run to efficiently re-process, parameterize tasks for reusability.
+
+
