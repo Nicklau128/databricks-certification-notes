@@ -1,22 +1,54 @@
-# LakeFlow Connect Data Ingestion
+# Chapter 1: LakeFlow Connect Data Ingestion
 
-## Lakeflow Connect
+**Table of Contents**
+
+- [1.1 Lakeflow Connect](#11-lakeflow-connect)
+  - [1.1.1 Connector Types](#111-connector-types)
+  - [1.1.2 Ingestion Methods](#112-ingestion-methods)
+- [1.2 Delta Lake](#12-delta-lake)
+- [1.3 Storage Hierarchy](#13-storage-hierarchy)
+- [1.4 Volumes](#14-volumes)
+- [1.5 Object Storage Ingestion with Standard Connectors](#15-object-storage-ingestion-with-standard-connectors)
+  - [1.5.1 CTAS: Create Table As](#151-ctas-create-table-as)
+  - [1.5.2 COPY INTO](#152-copy-into)
+  - [1.5.3 Auto Loader](#153-auto-loader)
+- [1.6 Ingesting File Metadata](#16-ingesting-file-metadata)
+- [1.7 Rescued Data](#17-rescued-data)
+- [1.8 JSON Data Structure](#18-json-data-structure)
+- [1.9 Parsing and Flattening JSON](#19-parsing-and-flattening-json)
+  - [1.9.1 Store as Plain STRING](#191-store-as-plain-string)
+  - [1.9.2 Convert to STRUCT](#192-convert-to-struct)
+  - [1.9.3 Use VARIANT](#193-use-variant)
+- [1.10 Basic Type Conversion: Base64](#110-basic-type-conversion-base64)
+- [1.11 MERGE Statement](#111-merge-statement)
+- [1.12 Managed Connectors](#112-managed-connectors)
+  - [1.12.1 SaaS Ingestion](#1121-saas-ingestion)
+  - [1.12.2 Database Ingestion](#1122-database-ingestion)
+  - [1.12.3 Partner Connect](#1123-partner-connect)
+- [1.13 Databricks UI Data Ingestion Options](#113-databricks-ui-data-ingestion-options)
+- [1.14 Beyond Connectors](#114-beyond-connectors)
+  - [1.14.1 Lakehouse Federation](#1141-lakehouse-federation)
+  - [1.14.2 Zerobus](#1142-zerobus)
+  - [1.14.3 Delta Sharing](#1143-delta-sharing)
+- [1.15 Databricks Marketplace](#115-databricks-marketplace)
+
+## 1.1 Lakeflow Connect
 
 **Lakeflow Connect** is a unified platform managed by Databricks for data ingestion.
 
-### Connector Types
+### 1.1.1 Connector Types
 
 1. **File upload:** Upload a file to a volume and create a table from the file.
 2. **Standard connector:** Connect to object storage or Kafka.
 3. **Managed connector:** Connect to SaaS applications, on-premises databases, or cloud databases.
 
-### Ingestion Methods
+### 1.1.2 Ingestion Methods
 
 1. **Batch:** Scheduled batches that traditionally process all records.
 2. **Incremental batch:** Process only new data, for example with `COPY INTO` or `CREATE OR REFRESH STREAMING TABLE`.
 3. **Streaming:** Process data in near real time or in micro-batches.
 
-## Delta Lake
+## 1.2 Delta Lake
 
 **Delta Lake** is a storage format with:
 
@@ -32,7 +64,7 @@ Data is stored as:
 
 External data sources are ingested as Unity Catalog tables in Databricks, which are different from conventional Delta Lake.
 
-## Storage Hierarchy
+## 1.3 Storage Hierarchy
 
 The storage hierarchy is:
 
@@ -55,7 +87,7 @@ DESCRIBE SCHEMA;
 DESCRIBE TABLE EXTENDED;
 ```
 
-## Volumes
+## 1.4 Volumes
 
 **Volumes** are Unity Catalog objects that enable governance of non-tabular datasets stored in cloud object storage, including access, storage, and organization.
 
@@ -74,9 +106,9 @@ Catalog > schema > volume (for example, delta or raw)
 LIST '/Volumes/catalog/schema/volume/folder'; -- List all file metadata
 ```
 
-## Object Storage Ingestion with Standard Connectors
+## 1.5 Object Storage Ingestion with Standard Connectors
 
-### CTAS: Create Table As
+### 1.5.1 CTAS: Create Table As
 
 **CTAS** creates a table from query output:
 
@@ -102,7 +134,7 @@ Characteristics:
 - Good for ad hoc ingestion.
 - Can be scheduled.
 
-### COPY INTO
+### 1.5.2 COPY INTO
 
 ```sql
 CREATE TABLE new_table;
@@ -133,7 +165,7 @@ COPY_OPTIONS('mergeSchema' = 'true');
 
 Alternatively, create an empty schema table and then copy into it.
 
-### Auto Loader
+### 1.5.3 Auto Loader
 
 ```sql
 CREATE OR REFRESH STREAMING TABLE catalog.schema.table
@@ -169,7 +201,7 @@ Python example:
 )
 ```
 
-## Ingesting File Metadata
+## 1.6 Ingesting File Metadata
 
 File metadata can be appended as columns to the Delta table it creates, which is useful for auditing and lineage.
 
@@ -180,7 +212,7 @@ Examples include:
 
 `_metadata.file_modification_time` and `_metadata.file_name` then appear as `file_modification_time` and `file_name` columns in the resulting Delta table.
 
-## Rescued Data
+## 1.7 Rescued Data
 
 Data that does not match the fields or is unparseable during ingestion can be retained as **rescued data** instead of being dropped.
 
@@ -201,7 +233,7 @@ For example, if column `cost` is type `BIGINT` but a string `'$100'` is parsed:
 }
 ```
 
-## JSON Data Structure
+## 1.8 JSON Data Structure
 
 JSON data consists of:
 
@@ -209,11 +241,11 @@ JSON data consists of:
 - **Keys:** Always strings in `"`, with one value.
 - **Values:** Strings, numeric values, Boolean values, arrays in `[]`, or nested objects.
 
-## Parsing and Flattening JSON
+## 1.9 Parsing and Flattening JSON
 
 It is common for columns in files to contain JSON objects formatted as strings, such as `'{"key": value}'`. Parsing and flattening are needed to ingest them.
 
-### Store as Plain STRING
+### 1.9.1 Store as Plain STRING
 
 Storing JSON as plain `STRING` can hold any JSON because there is no constraint, but it is less performant.
 
@@ -222,7 +254,7 @@ SELECT json_column:name;
 SELECT json_column:address:city; -- Access nested objects, for example '{"address": {"city": "NYC"}}'
 ```
 
-### Convert to STRUCT
+### 1.9.2 Convert to STRUCT
 
 Convert JSON to a `STRUCT` with a defined schema to enforce the schema and maintain integrity. This is more efficient than `STRING`.
 
@@ -297,7 +329,7 @@ SELECT explode_outer(value.items) AS item_in_array
 FROM table;
 ```
 
-### Use VARIANT
+### 1.9.3 Use VARIANT
 
 Use `VARIANT` for any type of data without a schema.
 
@@ -323,7 +355,7 @@ SELECT json_variant_value:device :: STRING
 FROM table; -- Casts as STRING
 ```
 
-## Basic Type Conversion: Base64
+## 1.10 Basic Type Conversion: Base64
 
 JSON strings can be encoded in Base64 format. Decode them to human-readable strings with the `unbase64` function:
 
@@ -338,7 +370,7 @@ JSON string columns can be flattened by extracting columns into new columns.
 
 > **Note:** The lack of a defined schema for JSON strings can lead to integrity issues, and additional code will be needed to parse and retrieve data.
 
-## MERGE Statement
+## 1.11 MERGE Statement
 
 The `MERGE` statement can handle inserts, updates, and deletes on Delta tables for SCD, CDC, and data synchronization:
 
@@ -370,11 +402,11 @@ WHEN NOT MATCHED
     THEN INSERT *;
 ```
 
-## Managed Connectors
+## 1.12 Managed Connectors
 
 **Managed connectors** simplify data ingestion from enterprise applications and databases through a UI.
 
-### SaaS Ingestion
+### 1.12.1 SaaS Ingestion
 
 Lakeflow Serverless Declarative Pipelines:
 
@@ -382,7 +414,7 @@ Lakeflow Serverless Declarative Pipelines:
 2. Reach out to the data source API with those credentials.
 3. Store data in streaming Delta tables.
 
-### Database Ingestion
+### 1.12.2 Database Ingestion
 
 Database ingestion includes on-premises databases and private clouds behind firewalls.
 
@@ -396,7 +428,7 @@ Database ingestion includes on-premises databases and private clouds behind fire
 
 The Unity Catalog volume is a staging area that also stores state management. Access is limited to the user of the pipeline.
 
-### Partner Connect
+### 1.12.3 Partner Connect
 
 **Partner Connect** allows the creation of trial accounts with selected Databricks partners for testing and potentially adopting their solutions.
 
@@ -406,7 +438,7 @@ Examples include:
 - Alteryx.
 - Qlik.
 
-## Databricks UI Data Ingestion Options
+## 1.13 Databricks UI Data Ingestion Options
 
 The Databricks UI Data Ingestion UI has these categorical options:
 
@@ -415,9 +447,9 @@ The Databricks UI Data Ingestion UI has these categorical options:
 3. **Custom connectors:** Mixpanel, Zoho, and Microsoft Teams.
 4. **Partner connectors:** Fivetran, Snowplow, and Matillion.
 
-## Beyond Connectors
+## 1.14 Beyond Connectors
 
-### Lakehouse Federation
+### 1.14.1 Lakehouse Federation
 
 **Lakehouse Federation** directly queries external databases and warehouses.
 
@@ -427,7 +459,7 @@ It is useful for:
 - Exploring ETL pipelines.
 - Supporting workloads during incremental migration.
 
-### Zerobus
+### 1.14.2 Zerobus
 
 **Zerobus** is a Lakeflow Connect API that allows event data to be written directly to Unity Catalog at high throughput and near real time.
 
@@ -436,11 +468,11 @@ It is useful for:
 - IoT.
 - Clickstreams.
 
-### Delta Sharing
+### 1.14.3 Delta Sharing
 
 **Delta Sharing** securely shares data with platforms outside of Databricks.
 
-## Databricks Marketplace
+## 1.15 Databricks Marketplace
 
 The **Databricks Marketplace** is an open exchange for:
 

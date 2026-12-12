@@ -1,6 +1,35 @@
-# DevOps Essentials for Data Engineers
+# Chapter 4: DevOps Essentials for Data Engineers
 
-## Pipeline Best Practices
+**Table of Contents**
+
+- [4.1 Pipeline Best Practices](#41-pipeline-best-practices)
+- [4.2 Databricks Tools for Software Engineering Practices](#42-databricks-tools-for-software-engineering-practices)
+- [4.3 PySpark Modularization](#43-pyspark-modularization)
+- [4.4 DevOps in Databricks Pipelines](#44-devops-in-databricks-pipelines)
+- [4.5 DevOps Lifecycle](#45-devops-lifecycle)
+- [4.6 Databricks Lakeflow DevOps](#46-databricks-lakeflow-devops)
+- [4.7 DataOps](#47-dataops)
+- [4.8 MLOps](#48-mlops)
+- [4.9 CI/CD](#49-cicd)
+  - [4.9.1 Continuous Integration](#491-continuous-integration)
+  - [4.9.2 Test Levels](#492-test-levels)
+  - [4.9.3 Continuous Delivery and Deployment](#493-continuous-delivery-and-deployment)
+- [4.10 Example Project Planning](#410-example-project-planning)
+  - [4.10.1 Deliverable](#4101-deliverable)
+  - [4.10.2 Tasks](#4102-tasks)
+  - [4.10.3 Databricks Assets](#4103-databricks-assets)
+- [4.11 Environment Isolation](#411-environment-isolation)
+- [4.12 PySpark Unit Tests](#412-pyspark-unit-tests)
+- [4.13 PySpark Integration Tests](#413-pyspark-integration-tests)
+  - [4.13.1 Spark Declarative Pipeline Expectations](#4131-spark-declarative-pipeline-expectations)
+  - [4.13.2 Lakeflow Job Integration Tests](#4132-lakeflow-job-integration-tests)
+- [4.14 Git Version Control](#414-git-version-control)
+- [4.15 Deploying Databricks Assets](#415-deploying-databricks-assets)
+- [4.16 Declarative Automation Bundles](#416-declarative-automation-bundles)
+  - [4.16.1 Example Pipeline Settings YAML](#4161-example-pipeline-settings-yaml)
+- [4.17 Databricks Asset Bundles Best Practices](#417-databricks-asset-bundles-best-practices)
+
+## 4.1 Pipeline Best Practices
 
 Pipeline best practices can be borrowed from software engineering best practices:
 
@@ -11,7 +40,7 @@ Pipeline best practices can be borrowed from software engineering best practices
 5. **CI/CD:** Developers collaborate by committing, building, and testing a repository, and automate the release of code to production after testing.
 6. **Isolated environments:** Use one workspace and catalog per environment.
 
-## Databricks Tools for Software Engineering Practices
+## 4.2 Databricks Tools for Software Engineering Practices
 
 Databricks tools for software engineering practices include:
 
@@ -20,7 +49,7 @@ Databricks tools for software engineering practices include:
 - **Unity Catalog:** Can isolate environments and data access.
 - **Deployment tools:** Databricks CI/CD tools.
 
-## PySpark Modularization
+## 4.3 PySpark Modularization
 
 Modularize code for easier modification and testing of specific parts, for example, loading data or adding columns. Examples include using functions for reused logic.
 
@@ -41,7 +70,7 @@ def load_data(file_path):
     )
 ```
 
-## DevOps in Databricks Pipelines
+## 4.4 DevOps in Databricks Pipelines
 
 **DevOps** fosters collaboration between development and operations teams to automate Lakeflow, streamline processes, and ensure continuous delivery. It enables:
 
@@ -50,7 +79,7 @@ def load_data(file_path):
 - Enhanced system reliability.
 - Better scalability.
 
-## DevOps Lifecycle
+## 4.5 DevOps Lifecycle
 
 The DevOps lifecycle consists of:
 
@@ -63,7 +92,7 @@ The DevOps lifecycle consists of:
 7. **Operate:** Monitor performance and manage resources.
 8. **Monitor:** Track feedback and continuously improve.
 
-## Databricks Lakeflow DevOps
+## 4.6 Databricks Lakeflow DevOps
 
 **Databricks Lakeflow DevOps** automates:
 
@@ -73,15 +102,15 @@ The DevOps lifecycle consists of:
 - Orchestration and automation.
 - System performance monitoring.
 
-## DataOps
+## 4.7 DataOps
 
 **DataOps** applies DevOps principles to automate pipeline management and ensure smooth end-to-end data processing. It also applies to centralizing data discovery and governance and establishing lineage.
 
-## MLOps
+## 4.8 MLOps
 
 **MLOps** streamlines machine learning model deployment by treating model code as software and the model as data.
 
-## CI/CD
+## 4.9 CI/CD
 
 **CI/CD** is a subset of DevOps:
 
@@ -94,7 +123,7 @@ CI precedes CD.
 [CI] Develop -> Build -> Test -> Version control -> [CD] Deploy to stage -> Deploy to prod
 ```
 
-### Continuous Integration
+### 4.9.1 Continuous Integration
 
 CI involves regularly merging code from multiple contributors and running automated tests to ensure code quality.
 
@@ -107,7 +136,7 @@ Benefits include:
 - Improved collaboration and code quality through regular integration, which leads to more modular code.
 - Automated testing and validation that ensures stability with existing features.
 
-### Test Levels
+### 4.9.2 Test Levels
 
 | Test level | Scope |
 |---|---|
@@ -115,33 +144,33 @@ Benefits include:
 | **Integration tests** | Tests interaction between components or systems, for example job interactions. |
 | **System tests** | Tests the entire application, ensuring all parts work together in the real world, for example an end-to-end pipeline in a job. |
 
-### Continuous Delivery and Deployment
+### 4.9.3 Continuous Delivery and Deployment
 
 CD involves automatically pushing changes to staging with the ability to deploy to production at any time.
 
 - **Continuous Delivery:** Automated process of pushing changes to staging or pre-production, but deployment to production remains manual.
 - **Continuous Deployment:** Automated process where each change passing tests is immediately deployed to production.
 
-## Example Project Planning
+## 4.10 Example Project Planning
 
-### Deliverable
+### 4.10.1 Deliverable
 
 Visualize health data.
 
-### Tasks
+### 4.10.2 Tasks
 
 - Ingest daily incremental CSV data to the bronze layer.
 - Create a clean silver table.
 - Create gold tables to share with consumers.
 
-### Databricks Assets
+### 4.10.3 Databricks Assets
 
 - Workspace notebooks.
 - Spark Declarative Pipelines.
 - Lakeflow jobs.
 - Compute.
 
-## Environment Isolation
+## 4.11 Environment Isolation
 
 Data has environments, each with its own workspace and catalogs, which automatically isolate storage:
 
@@ -151,7 +180,7 @@ Data has environments, each with its own workspace and catalogs, which automatic
 | **Staging** | Volume and structure mirror production; sensitive information can be scrubbed. |
 | **Production** | Uses live data, is fully operational, contains real user data, and requires high security and compliance standards. |
 
-## PySpark Unit Tests
+## 4.12 PySpark Unit Tests
 
 Unit tests test one specific function with a small amount of data, catching bugs before deployment.
 
@@ -211,11 +240,11 @@ Pytest can also be executed in Databricks. When a file path is given, pytest run
 
 The relative path can be configured in the `pytest.ini` file. GitHub Actions can be used together for pushing code.
 
-## PySpark Integration Tests
+## 4.13 PySpark Integration Tests
 
 There are two ways to execute integration tests.
 
-### Spark Declarative Pipeline Expectations
+### 4.13.1 Spark Declarative Pipeline Expectations
 
 The same Spark Declarative Pipeline code defining transformation logic is executed regardless of environment: development, staging, or production datasets.
 
@@ -224,7 +253,7 @@ Use Spark Declarative Pipeline expectations on materialized views to validate th
 - Row count.
 - Distinct values.
 
-### Lakeflow Job Integration Tests
+### 4.13.2 Lakeflow Job Integration Tests
 
 Create a Lakeflow Job with each task running a notebook that specifies the test:
 
@@ -233,7 +262,7 @@ Create a Lakeflow Job with each task running a notebook that specifies the test:
 3. After the pipeline, add an integration test, for example, to validate row count, table creation, and value range checks.
 4. If the integration tests pass, the job can complete end-to-end.
 
-## Git Version Control
+## 4.14 Git Version Control
 
 Git version control helps avoid:
 
@@ -264,13 +293,13 @@ Databricks Git folders exist in workspaces and are linked to remote Git reposito
 
 Automations can be set up to create Databricks repositories for all Git repositories.
 
-## Deploying Databricks Assets
+## 4.15 Deploying Databricks Assets
 
 1. **REST API:** Flexible but more complex; good for custom integrations.
 2. **Databricks CLI:** Limited flexibility; easier to use.
 3. **SDK:** Available for Python, Go, Java, and R; easiest to use; good for embedding Databricks functionality in applications.
 
-## Declarative Automation Bundles
+## 4.16 Declarative Automation Bundles
 
 **Declarative Automation Bundles** streamline deployment by providing an exact definition of the Databricks resources used within a project with validation support.
 
@@ -282,7 +311,7 @@ YAML files are used to specify resources, such as:
 
 They also specify project configuration in a resource-as-code manner. This reduces manual errors and ensures consistency.
 
-### Example Pipeline Settings YAML
+### 4.16.1 Example Pipeline Settings YAML
 
 ```yaml
 resources:
@@ -299,7 +328,7 @@ resources:
       serverless: true
 ```
 
-## Databricks Asset Bundles Best Practices
+## 4.17 Databricks Asset Bundles Best Practices
 
 Databricks Asset Bundles are the recommended practice for creating, deploying, developing, and testing jobs. They feature software engineering practices in the following ways:
 

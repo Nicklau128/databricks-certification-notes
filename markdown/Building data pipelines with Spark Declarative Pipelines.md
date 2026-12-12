@@ -1,10 +1,49 @@
-# Building Data Pipelines with Spark Declarative Pipelines
+# Chapter 3: Building Data Pipelines with Spark Declarative Pipelines
 
-## Lakeflow and Spark Declarative Pipelines
+**Table of Contents**
+
+- [3.1 Lakeflow and Spark Declarative Pipelines](#31-lakeflow-and-spark-declarative-pipelines)
+- [3.2 Reliable Pipeline Challenges](#32-reliable-pipeline-challenges)
+- [3.3 SDP Benefits](#33-sdp-benefits)
+- [3.4 Incremental Processing](#34-incremental-processing)
+- [3.5 Creating and Managing Pipelines](#35-creating-and-managing-pipelines)
+  - [3.5.1 Pipeline Creation](#351-pipeline-creation)
+  - [3.5.2 Pipeline Configuration](#352-pipeline-configuration)
+- [3.6 Datasets Supported by SDP](#36-datasets-supported-by-sdp)
+  - [3.6.1 Streaming Tables](#361-streaming-tables)
+  - [3.6.2 Materialized Views](#362-materialized-views)
+  - [3.6.3 Views](#363-views)
+- [3.7 Dependency Resolution](#37-dependency-resolution)
+- [3.8 SDP UI](#38-sdp-ui)
+  - [3.8.1 Compute Settings](#381-compute-settings)
+  - [3.8.2 Code Assets](#382-code-assets)
+  - [3.8.3 Configuration](#383-configuration)
+  - [3.8.4 Budget](#384-budget)
+- [3.9 Data Quality](#39-data-quality)
+  - [3.9.1 Expectations](#391-expectations)
+  - [3.9.2 Violation Actions](#392-violation-actions)
+- [3.10 Streaming Joins](#310-streaming-joins)
+  - [3.10.1 Stream-Snapshot Join](#3101-stream-snapshot-join)
+  - [3.10.2 Joining Stream Tables with a Materialized View](#3102-joining-stream-tables-with-a-materialized-view)
+  - [3.10.3 Stream-Stream Join](#3103-stream-stream-join)
+- [3.11 Pipeline Scheduling and Monitoring](#311-pipeline-scheduling-and-monitoring)
+  - [3.11.1 Scheduling](#3111-scheduling)
+  - [3.11.2 Notifications](#3112-notifications)
+  - [3.11.3 Event Log](#3113-event-log)
+- [3.12 Deploying Pipelines to Production](#312-deploying-pipelines-to-production)
+  - [3.12.1 Example: Joining Bronze Orders with Bronze Status](#3121-example-joining-bronze-orders-with-bronze-status)
+  - [3.12.2 Running a Pipeline](#3122-running-a-pipeline)
+  - [3.12.3 Event Log Querying](#3123-event-log-querying)
+- [3.13 Change Data Capture](#313-change-data-capture)
+  - [3.13.1 SCD Type 1](#3131-scd-type-1)
+  - [3.13.2 SCD Type 2](#3132-scd-type-2)
+  - [3.13.3 SDP Auto CDC](#3133-sdp-auto-cdc)
+
+## 3.1 Lakeflow and Spark Declarative Pipelines
 
 Alongside Lakeflow Connect and Jobs, **Spark Declarative Pipelines** is a key component of Lakeflow. It is a framework for building batch and streaming pipelines with SQL or Python.
 
-## Reliable Pipeline Challenges
+## 3.2 Reliable Pipeline Challenges
 
 Reliable pipelines face challenges such as:
 
@@ -14,36 +53,36 @@ Reliable pipelines face challenges such as:
 
 **Spark Declarative Pipelines** shifts focus entirely to transformation logic.
 
-## SDP Benefits
+## 3.3 SDP Benefits
 
 1. **Simple pipeline authoring:** Define ingestion in SQL or Python. Lakeflow manages orchestration logic, built-in error handling, and dependency management.
 2. **Intelligent transformation:** Automatic scaling and automatic recovery from failures.
 3. **Unified batch and streaming:** One platform handles both, adapts and optimizes performance and cost, and uses the same code for both modes.
 4. **Automated operations:** Out-of-the-box best-practice pipelines automate dependency management and data quality rules.
 
-## Incremental Processing
+## 3.4 Incremental Processing
 
 In incremental processing, **Auto Loader** uses checkpoints to track what data has already been ingested, so only new data is processed.
 
 **Materialized views** can be incremental or full refresh, for example in the gold layer.
 
-## Creating and Managing Pipelines
+## 3.5 Creating and Managing Pipelines
 
-### Pipeline Creation
+### 3.5.1 Pipeline Creation
 
 SDPs can be created from the Workspace menu by selecting **Create ETL pipeline**, or from **Create ETL pipeline** in the Jobs & Pipelines menu. Scripts live under transformation folders.
 
-### Pipeline Configuration
+### 3.5.2 Pipeline Configuration
 
 From the UI, a schedule can be specified, team members can be added, and compute mode can be selected.
 
 Performance and pipeline graphs are visible from the UI **result terminal**.
 
-## Datasets Supported by SDP
+## 3.6 Datasets Supported by SDP
 
 The syntax difference from Delta Live Tables is dropping the `LIVE` keyword in DDLs.
 
-### Streaming Tables
+### 3.6.1 Streaming Tables
 
 **Streaming tables** support both streaming and incremental processing and only process data as new data arrives.
 
@@ -61,7 +100,7 @@ FROM STREAM read_files(
 ); -- Downstream silver streaming tables can also directly stream from bronze
 ```
 
-### Materialized Views
+### 3.6.2 Materialized Views
 
 Queries for **materialized views** are recalculated as required to return accurate results for the current state and are automatically updated by the pipeline.
 
@@ -76,7 +115,7 @@ FROM orders_silver
 GROUP BY 1;
 ```
 
-### Views
+### 3.6.3 Views
 
 **Views** are virtual tables with no physical data.
 
@@ -90,41 +129,41 @@ CREATE VIEW orders_active_view AS
 SELECT * FROM orders_silver;
 ```
 
-## Dependency Resolution
+## 3.7 Dependency Resolution
 
 The powerful feature of SDP is that it resolves dependencies automatically, managing the execution order of tables and views referenced across DDLs.
 
-## SDP UI
+## 3.8 SDP UI
 
 The SDP UI has a **Multi-File editor** to view pipeline assets, SQL and Python scripts, DAG graphs, run results, and execution insights.
 
 Pipeline settings can be directly edited in one place, configuring compute, code assets, and parameters.
 
-### Compute Settings
+### 3.8.1 Compute Settings
 
 | Compute option | Characteristics |
 |---|---|
 | **Serverless** | Recommended; supports incremental materialized view refresh and a cost-based optimizer. |
 | **Classic fixed-size cluster** | Requires permission control; can still autoscale based on workload. |
 
-### Code Assets
+### 3.8.2 Code Assets
 
 Code assets specify the locations of pipeline source code:
 
 - **Pipeline Root Folder:** Set to include all files in that path.
 - **Source Code:** Specify individual subfolders to include, such as SQL files, Python files, and notebooks.
 
-### Configuration
+### 3.8.3 Configuration
 
 Use key-value pairs to parameterize code, enabling common parameters across files for easy updating. Reference configuration values with `"${PARAM}"`.
 
-### Budget
+### 3.8.4 Budget
 
 Use cost limits and controls.
 
-## Data Quality
+## 3.9 Data Quality
 
-### Expectations
+### 3.9.1 Expectations
 
 **Expectations** are data quality rules in SDP:
 
@@ -132,7 +171,7 @@ Use cost limits and controls.
 CONSTRAINT constraint_name EXPECT (column_condition) ON VIOLATION action;
 ```
 
-### Violation Actions
+### 3.9.2 Violation Actions
 
 | Action | Behavior |
 |---|---|
@@ -154,39 +193,39 @@ AS (DQL ...);
 
 > **Note:** Any materialized view that uses expectations is always fully refreshed on pipeline runs.
 
-## Streaming Joins
+## 3.10 Streaming Joins
 
-### Stream-Snapshot Join
+### 3.10.1 Stream-Snapshot Join
 
 A **stream-snapshot join** incrementally joins a streaming table to a static table, creating a streaming table.
 
 Every new record in the streaming table is matched against the whole static table, while old records are not reprocessed. This is useful for enriching fact stream tables with information from static dimension tables.
 
-### Joining Stream Tables with a Materialized View
+### 3.10.2 Joining Stream Tables with a Materialized View
 
 Join two streaming tables every time the pipeline is run, producing a materialized view to efficiently handle both streams and keep results current.
 
 By default, the materialized view processes all historical and new rows. Depending on configuration, the materialized view can incrementally refresh as new data arrives. This is useful when both tables update dynamically.
 
-### Stream-Stream Join
+### 3.10.3 Stream-Stream Join
 
 A **stream-stream join** incrementally joins two streaming tables without processing past data, making use of watermarking and windowing logic.
 
 This is useful for detecting the latest relationships between events happening close together in time, for example, clickstream data and real-time ad impressions. The output is also a streaming table.
 
-## Pipeline Scheduling and Monitoring
+## 3.11 Pipeline Scheduling and Monitoring
 
-### Scheduling
+### 3.11.1 Scheduling
 
 Scheduling can be recurring from minutes to continuous. The pipeline refreshes the tables using data available at the start of execution, stopping once updates are done.
 
 For streaming workloads, continuous mode is available. The system monitors dependencies and only updates when source data changes, which is best for freshness and responsiveness.
 
-### Notifications
+### 3.11.2 Notifications
 
 Notifications can be configured to fire on **Start**, **Success**, and **Failure**. Any combination of the three can be chosen.
 
-### Event Log
+### 3.11.3 Event Log
 
 The recommended approach is to publish logs to the metastore as a Unity Catalog table.
 
@@ -206,9 +245,9 @@ SELECT
 FROM sdp.event_log; -- details is a JSON string
 ```
 
-## Deploying Pipelines to Production
+## 3.12 Deploying Pipelines to Production
 
-### Example: Joining Bronze Orders with Bronze Status
+### 3.12.1 Example: Joining Bronze Orders with Bronze Status
 
 In a Python cell, create a declarative pipeline:
 
@@ -253,7 +292,7 @@ TBLPROPERTIES ("quality" = "gold")
 AS (DQL from join source ...);
 ```
 
-### Running a Pipeline
+### 3.12.2 Running a Pipeline
 
 To run a pipeline, navigate to the button on the UI, which has these options:
 
@@ -261,7 +300,7 @@ To run a pipeline, navigate to the button on the UI, which has these options:
 - **Dry run**
 - **Run now with different settings**: compute, environment, configuration, and notifications
 
-### Event Log Querying
+### 3.12.3 Event Log Querying
 
 ```sql
 CREATE OR REPLACE TEMPORARY VIEW dq_source_vw AS
@@ -284,11 +323,11 @@ FROM dq_source_vw
 GROUP BY 1, 2;
 ```
 
-## Change Data Capture
+## 3.13 Change Data Capture
 
 **Change data capture** applies inserts, updates, and deletes from a source table to a target table. The operation type is usually an individual column.
 
-### SCD Type 1
+### 3.13.1 SCD Type 1
 
 **SCD type 1** overwrites with the latest value. It is ideal when only the most current data matters.
 
@@ -296,14 +335,14 @@ GROUP BY 1, 2;
 - On delete, remove the record by key.
 - On insert, insert the record.
 
-### SCD Type 2
+### 3.13.2 SCD Type 2
 
 **SCD type 2** provides historical tracking and versioning.
 
 - Old records are preserved on update, with additional columns stating their validity period.
 - On delete, the row is kept and marked inactive.
 
-### SDP Auto CDC
+### 3.13.3 SDP Auto CDC
 
 SDP has `AUTO CDC INTO` (previously `APPLY CHANGES INTO`). SCD can be defined by `STORED AS SCD TYPE 1`.
 
